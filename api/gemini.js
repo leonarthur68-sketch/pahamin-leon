@@ -9,13 +9,18 @@ module.exports = async (req, res) => {
   }
 
   try {
-    const body = typeof req.body === "string" ? req.body : JSON.stringify(req.body);
+    const parsed = typeof req.body === "string" ? JSON.parse(req.body) : req.body;
+    parsed.generationConfig = {
+      ...(parsed.generationConfig || {}),
+      thinkingConfig: { thinkingBudget: 0 }
+    };
+
     const response = await fetch(
       `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${apiKey}`,
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body,
+        body: JSON.stringify(parsed),
       }
     );
 
