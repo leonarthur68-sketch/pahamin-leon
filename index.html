@@ -1005,6 +1005,7 @@ Malam 16 Agustus 1945, teks proklamasi dirumuskan di rumah Laksamana Tadashi Mae
             return JSON.parse(cleaned);
         }
 
+    let lastGeminiCallTime = 0;
         async function callGeminiAPI(promptText, responseSchema = null, inlineImage = null) {
             const url = "/api/gemini";
             const parts = [{ text: promptText }];
@@ -1021,23 +1022,36 @@ Malam 16 Agustus 1945, teks proklamasi dirumuskan di rumah Laksamana Tadashi Mae
                 payload.generationConfig.responseSchema = responseSchema;
             }
 
-            const delays = [1000, 2000, 4000, 8000];
-            for (let attempt = 0; attempt <= delays.length; attempt++) {
-                try {
-                    const res = await fetch(url, {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify(payload)
-                    });
-                    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-                    const data = await res.json();
+            const maxRetries = 3;
+            for (let attempt = 0; attempt <= maxRetries; attempt++) {
+                const now = Date.now();
+                const waitGap = 1500 - (now - lastGeminiCallTime);
+                if (waitGap > 0) {
+                    await new Promise((r) => setTimeout(r, waitGap));
+                }
+                lastGeminiCallTime = Date.now();
+
+                const res = await fetch(url, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload)
+                });
+                const data = await res.json().catch(() => ({}));
+
+                if (res.ok) {
                     const text = data?.candidates?.[0]?.content?.parts?.[0]?.text;
                     if (!text) throw new Error('Respon AI kosong.');
                     return responseSchema ? safeParseJSON(text) : text;
-                } catch (err) {
-                    if (attempt === delays.length) throw err;
-                    await new Promise(r => setTimeout(r, delays[attempt]));
                 }
+
+                if ((res.status === 429 || res.status === 503) && attempt < maxRetries) {
+                    const backoffMs = (attempt + 1) * 5000;
+                    await new Promise((r) => setTimeout(r, backoffMs));
+                    continue;
+                }
+
+                const detail = data?.error?.message || `HTTP ${res.status}`;
+                throw new Error(detail);
             }
         }
 
